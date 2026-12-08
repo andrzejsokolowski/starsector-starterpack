@@ -17,6 +17,10 @@ import starterpack.catalog.safeBool
 import starterpack.catalog.safeGet
 import starterpack.model.ShipEntry
 import starterpack.model.Template
+import starterpack.uiframework.CustomPanel
+import starterpack.uiframework.TooltipMakerPanel
+import starterpack.uiframework.anchorInTopLeftOfParent
+import java.awt.Color
 
 /**
  * The fleet builder: a list of ships on the left, the selected ship's complete refit on the right.
@@ -28,7 +32,13 @@ object ShipsTab {
 
     private const val GAP = 12f
     private const val LIST_W = 340f
-    private const val LABEL_W = 215f
+    private const val COLUMN_GAP = 16f
+    private const val SLOT_LABEL_W = 200f
+    private const val ROW_H = 24f
+    private const val SHIP_ROW_H = 46f
+
+    /** Below this the weapons and hullmods no longer fit side by side and are stacked instead. */
+    private const val TWO_COLUMN_MIN_W = 900f
 
     fun build(host: CustomPanelAPI, width: Float, height: Float) {
         val rightW = width - LIST_W - GAP
@@ -47,10 +57,7 @@ object ShipsTab {
         }
 
         for ((index, ship) in template.ships.withIndex()) {
-            val selected = index == SetupPanel.selectedShip
-            val flag = if (ship.flagship) "[F] " else ""
-            val label = ship.shipName.ifBlank { Catalog.nameOf(CatalogKind.HULL, ship.hullId) }
-            checkboxRow("$flag$label", selected, inner, 24f, 3f) {
+            shipRow(inner, ship, index == SetupPanel.selectedShip) {
                 SetupPanel.selectedShip = index
                 SetupPanel.markDirty()
             }
@@ -130,6 +137,47 @@ object ShipsTab {
         }
     }
 
+    /**
+     * One ship in the fleet list: its picture, its name on the button that selects it, and one line
+     * saying what it is and how much of its ordnance is spent.
+     */
+    private fun TooltipMakerAPI.shipRow(inner: Float, ship: ShipEntry, selected: Boolean, onSelect: () -> Unit) {
+        val hullSpec = Catalog.hullSpec(ship.hullId)
+        val hullName = Catalog.nameOf(CatalogKind.HULL, ship.hullId)
+        val gap = 6f
+        val textW = inner - SHIP_ROW_H - gap
+
+        val panel = Global.getSettings().createCustom(inner, SHIP_ROW_H, null)
+        panel.spriteBox(0f, 0f, SHIP_ROW_H, SHIP_ROW_H, hullSpec?.spriteName.orEmpty(), framed = true)
+        panel.tabButton(
+            SHIP_ROW_H + gap, 0f, textW, 24f,
+            ship.shipName.ifBlank { hullName }, selected, leftAlign = true, onPress = onSelect,
+        )
+        panel.CustomPanel(textW, 20f) {
+            TooltipMakerPanel(textW, 20f) {
+                if (hullSpec == null) {
+                    addPara("Mod not enabled", DANGER, 2f)
+                    return@TooltipMakerPanel
+                }
+                val used = formatOp(usedOrdnancePoints(ship, hullSpec.hullSize))
+                val total = Catalog.baseOrdnancePoints(ship.hullId)
+                val parts = ArrayList<String>()
+                // The hull's name is already on the button unless the ship was given its own.
+                if (ship.shipName.isNotBlank()) parts += hullName
+                parts += Catalog.sizeLabel(hullSpec.hullSize)
+                parts += "$used/$total OP"
+                var line = parts.joinToString(", ")
+                if (line.length > 30) line = parts.drop(1).joinToString(", ")
+                if (ship.flagship) {
+                    addPara("%s  $line", 2f, Misc.getGrayColor(), Misc.getHighlightColor(), "Flagship")
+                } else {
+                    addPara(line, Misc.getGrayColor(), 2f)
+                }
+            }
+        }.anchorInTopLeftOfParent(SHIP_ROW_H + gap + 4f, 25f)
+        addCustom(panel, 5f)
+    }
+
     private fun move(template: Template, index: Int, delta: Int) {
         val target = index + delta
         if (index !in template.ships.indices || target !in template.ships.indices) return
@@ -156,62 +204,61 @@ object ShipsTab {
         val hullSpec = Catalog.hullSpec(ship.hullId)
         val hullSize = hullSpec?.hullSize
 
-        // --- Identity ---
-        addSectionHeading("Ship", Alignment.MID, 0f)
-        pickerRow(
-            "Hull", Catalog.nameOf(CatalogKind.HULL, ship.hullId), inner,
-            isEmpty = ship.hullId.isBlank(), labelWidth = LABEL_W,
-        ) {
-            SetupPanel.openPicker("Choose a hull", Catalog.entries(CatalogKind.HULL), ship.hullId) { entry ->
-                SetupPanel.edit {
-                    if (entry.id != ship.hullId) {
-                        // Slot ids and bay counts belong to the old hull, so a hull change has to
-                        // clear the loadout. Keeping it would silently drop most of it at apply time
-                        // and leave the rest in slots that mean something different now.
-                        ship.hullId = entry.id
-                        ship.weapons.clear()
-                        ship.wings.clear()
-                        ship.weaponGroups.clear()
-                        ship.modules.clear()
-                        ship.moduleLoadouts.clear()
+        // --- The ship at a glance: picture, what it is, what is spent ---
+        val stockVariants = if (hullSpec == null) emptyList() else stockVariantsFor(ship.hullId)
+        val cardGap = 12f
+        val infoW = inner - CARD_H - cardGap
+        val info = flowColumn(infoW) {
+            pickerRow(
+                "Hull", Catalog.nameOf(CatalogKind.HULL, ship.hullId), infoW,
+                isEmpty = ship.hullId.isBlank(), labelWidth = 70f, pad = 0f,
+            ) {
+                SetupPanel.openPicker("Choose a hull", Catalog.entries(CatalogKind.HULL), ship.hullId) { entry ->
+                    SetupPanel.edit {
+                        if (entry.id != ship.hullId) {
+                            // Slot ids and bay counts belong to the old hull, so a hull change has to
+                            // clear the loadout. Keeping it would silently drop most of it at apply time
+                            // and leave the rest in slots that mean something different now.
+                            ship.hullId = entry.id
+                            ship.weapons.clear()
+                            ship.wings.clear()
+                            ship.weaponGroups.clear()
+                            ship.modules.clear()
+                            ship.moduleLoadouts.clear()
+                        }
                     }
                 }
             }
-        }
-        if (hullSpec == null && ship.hullId.isNotBlank()) {
-            addPara(
-                "This hull is not in your current mod list. It will be skipped unless you re-enable " +
-                    "the mod that adds it.",
-                DANGER, 4f,
-            )
-        }
-        textRow("Ship name", ship.shipName, inner, SetupPanel.bindings, labelWidth = LABEL_W) { text ->
-            ship.shipName = text
-            SetupPanel.markSaveNeeded()
-        }
-        checkboxRow("Flagship (the ship you fly)", ship.flagship, inner, 22f, 4f) {
-            SetupPanel.edit { current ->
-                val wanted = !ship.flagship
-                // Exactly one flagship: setting this one clears the others rather than leaving a
-                // conflict for the applier to break the tie on.
-                current.ships.forEach { it.flagship = false }
-                ship.flagship = wanted
+            textRow("Name", ship.shipName, infoW, SetupPanel.bindings, labelWidth = 70f, pad = 4f) { text ->
+                ship.shipName = text
+                SetupPanel.markSaveNeeded()
             }
-        }
-
-        if (hullSpec == null) return
-
-        // --- Presets ---
-        val stockVariants = stockVariantsFor(ship.hullId)
-        if (stockVariants.isNotEmpty()) {
-            buttons(inner, 24f, 8f, listOf(
-                RowButton("Load a stock loadout (${stockVariants.size})") {
-                    SetupPanel.openPicker("Copy a stock loadout onto ${hullSpec.hullName}", stockVariants) { entry ->
-                        SetupPanel.edit { copyFromVariant(ship, entry.id) }
-                        SetupPanel.setStatus("Copied \"${entry.name}\" onto ${hullSpec.hullName}.")
+            val actions = ArrayList<RowButton>()
+            actions += RowButton("Flagship", toggle = true, active = ship.flagship) {
+                SetupPanel.edit { current ->
+                    val wanted = !ship.flagship
+                    // Exactly one flagship: setting this one clears the others rather than leaving a
+                    // conflict for the applier to break the tie on.
+                    current.ships.forEach { it.flagship = false }
+                    ship.flagship = wanted
+                }
+            }
+            if (hullSpec != null) {
+                if (stockVariants.isNotEmpty()) {
+                    actions += RowButton(
+                        "Load a stock loadout (${stockVariants.size})",
+                        tooltip = "Copies a ready-made loadout onto this ship. Change what you want after.",
+                    ) {
+                        SetupPanel.openPicker("Copy a stock loadout onto ${hullSpec.hullName}", stockVariants) { entry ->
+                            SetupPanel.edit { copyFromVariant(ship, entry.id) }
+                            SetupPanel.setStatus("Copied \"${entry.name}\" onto ${hullSpec.hullName}.")
+                        }
                     }
-                },
-                RowButton("Strip everything", color = DANGER) {
+                }
+                actions += RowButton(
+                    "Strip everything", color = DANGER,
+                    tooltip = "Removes every weapon, fighter and hullmod, and all vents and capacitors.",
+                ) {
                     SetupPanel.edit {
                         ship.weapons.clear()
                         ship.wings.clear()
@@ -223,29 +270,42 @@ object ShipsTab {
                         ship.vents = 0
                         ship.capacitors = 0
                     }
-                },
-            ))
-            addPara(
-                "Loading a stock loadout is the fast path: pick the closest vanilla or modded variant, " +
-                    "then change what you want.",
-                Misc.getGrayColor(), 2f,
-            )
+                }
+            }
+            buttons(infoW, 24f, 5f, actions)
+            if (hullSpec != null) {
+                opBar(infoW, ship, ship.hullId, hullSize, 7f)
+            } else if (ship.hullId.isNotBlank()) {
+                addPara("The mod that adds this hull is not enabled. The ship is skipped until it is.", DANGER, 7f)
+            }
         }
+        val cardH = maxOf(CARD_H, info.position.height)
+        val card = Global.getSettings().createCustom(inner, cardH, null)
+        card.spriteBox(0f, 0f, CARD_H, CARD_H, hullSpec?.spriteName.orEmpty(), framed = true)
+        card.addComponent(info).inTL(CARD_H + cardGap, 0f)
+        addCustom(card, 0f)
+
+        if (hullSpec == null) return
 
         buildModuleList(inner, ship)
 
-        buildLoadout(inner, ship, ship.hullId, hullSize, attach = {})
-
-        modSection(
-            inner, "D-mods", ship.dMods, hullSize,
-            emptyNote = "Adding any D-mod also swaps the hull to its (D) version, exactly as battle " +
-                "damage does.",
-            pickerTitle = "Add a D-mod",
-            entries = { Catalog.entries(CatalogKind.DMOD) },
-            showCost = false,
-            attach = {},
-        )
+        buildLoadout(inner, ship, ship.hullId, hullSize, attach = {}) { columnW ->
+            modSection(
+                columnW, "D-mods", DMOD_COLOR, ship.dMods, hullSize,
+                hint = "Damage. Any D-mod also turns the hull into its (D) version.",
+                addLabel = "+ Add a D-mod",
+                pickerTitle = "Add a D-mod",
+                entries = { Catalog.entries(CatalogKind.DMOD) },
+                showCost = false,
+                attach = {},
+            )
+        }
     }
+
+    /** Side of the ship picture at the top of the editor. */
+    private const val CARD_H = 112f
+
+    private val DMOD_COLOR = Color(255, 150, 60)
 
     // --- Modules ---------------------------------------------------------------------------------
 
@@ -271,8 +331,7 @@ object ShipsTab {
 
         addSectionHeading("Modules (${moduleSlots.size})", Alignment.MID, 12f)
         addPara(
-            "This hull carries ships of its own. They are built and handed over with it. Open one to " +
-                "change what is fitted on it.",
+            "Parts of this ship. Open one to change what is fitted on it.",
             Misc.getGrayColor(), 2f,
         )
         val defaults = Catalog.defaultModules(ship.hullId)
@@ -346,6 +405,7 @@ object ShipsTab {
             },
         ))
 
+        opBar(inner, part, moduleHullId, moduleSize, 8f)
         buildLoadout(inner, part, moduleHullId, moduleSize, attach)
         return true
     }
@@ -356,12 +416,24 @@ object ShipsTab {
 
     // --- Loadout ---------------------------------------------------------------------------------
 
+    /** The ordnance budget as a bar. Red, and saying so, once the loadout is over it. */
+    private fun TooltipMakerAPI.opBar(
+        width: Float, part: ShipEntry, hullId: String, hullSize: ShipAPI.HullSize?, pad: Float,
+    ) {
+        val total = Catalog.baseOrdnancePoints(hullId)
+        val used = usedOrdnancePoints(part, hullSize)
+        val text = "Ordnance points: ${formatOp(used)} / $total" +
+            if (used > total) "  -  over the limit" else ""
+        meterBar(width, used, total.toFloat(), text, pad)
+    }
+
     /**
-     * Everything a refit can change on [part]: flux, weapons, fighters and the three hullmod lists.
+     * Everything a refit can change on [part]: flux, then weapons and fighters on the left and the
+     * hullmod lists on the right.
      *
      * Shared by ships and modules. [hullId] is the hull the slots belong to, and [attach] runs before
      * every change -- it is how a module shown from its stock loadout joins the template the moment
-     * it is first edited.
+     * it is first edited. [extraMods] adds lists under the hullmod ones (a ship's D-mods).
      */
     private fun TooltipMakerAPI.buildLoadout(
         inner: Float,
@@ -369,133 +441,154 @@ object ShipsTab {
         hullId: String,
         hullSize: ShipAPI.HullSize?,
         attach: () -> Unit,
+        extraMods: TooltipMakerAPI.(columnW: Float) -> Unit = {},
     ) {
-        // --- Ordnance ---
-        val totalOp = Catalog.baseOrdnancePoints(hullId)
-        val usedOp = usedOrdnancePoints(part, hullSize)
-        val overBudget = usedOp > totalOp
-        addSectionHeading("Ordnance", Alignment.MID, 12f)
-        addPara(
-            "Using %s of %s OP",
-            2f, if (overBudget) DANGER else Misc.getHighlightColor(),
-            formatOp(usedOp), totalOp.toString(),
-        )
-        if (overBudget) {
-            addPara(
-                "Over budget. The game does not enforce this on a variant built by script, so the ship " +
-                    "will still be created -- but the refit screen will show it as invalid.",
-                DANGER, 2f,
-            )
-        }
+        // --- Flux ---
         // The refit screen's own cap, which is per hull size rather than per hull. The headroom
         // above the quoted base is the Flux Regulation allowance -- a template is written long
         // before we know which skills the character will have, so a skilled build stays reachable.
         val fluxCap = Catalog.maxFluxUpgrades(hullSize)
         val baseFluxCap = Catalog.baseFluxUpgradeCap(hullSize)
-        intRow("Vents", part.vents, inner, SetupPanel.bindings, max = fluxCap, labelWidth = LABEL_W,
+        val fluxW = 290f
+        val flux = ArrayList<CustomPanelAPI>()
+        flux += intRowPanel("Vents", part.vents, fluxW, SetupPanel.bindings, max = fluxCap, labelWidth = 90f,
             onStepped = { SetupPanel.markDirty() }) { value ->
             attach()
             part.vents = value
             SetupPanel.markSaveNeeded()
         }
-        intRow("Capacitors", part.capacitors, inner, SetupPanel.bindings, max = fluxCap,
-            labelWidth = LABEL_W,
+        flux += intRowPanel("Capacitors", part.capacitors, fluxW, SetupPanel.bindings, max = fluxCap,
+            labelWidth = 90f,
             onStepped = { SetupPanel.markDirty() }) { value ->
             attach()
             part.capacitors = value
             SetupPanel.markSaveNeeded()
         }
-        addPara(
-            "A ${Catalog.sizeLabel(hullSize).lowercase()} takes %s of each in refit, or %s with Flux Regulation.",
-            2f, Misc.getGrayColor(), Misc.getHighlightColor(),
-            baseFluxCap.toString(), fluxCap.toString(),
-        )
-
-        // --- Weapons ---
-        val slots = Catalog.fittableSlots(hullId)
-        addSectionHeading("Weapons (${slots.count { part.weapons.containsKey(it.id) }}/${slots.size})",
-            Alignment.MID, 12f)
-        if (slots.isEmpty()) {
-            addPara("This hull has no weapon slots you can fit.", Misc.getGrayColor(), 4f)
+        val noteW = inner - fluxW * 2 - COLUMN_GAP * 2
+        if (noteW >= 240f) {
+            flux += notePanel(noteW, 22f, "Limit $baseFluxCap each, $fluxCap with Flux Regulation.")
         }
-        val slotLabels = slotLabels(slots)
-        for (slot in slots) {
-            val fitted = part.weapons[slot.id]
-            val label = slotLabels[slot.id] ?: slot.id
-            pickerRow(
-                label,
-                fitted?.let { Catalog.nameOf(CatalogKind.WEAPON, it) } ?: "(empty)",
-                inner,
-                isEmpty = fitted == null,
-                labelWidth = LABEL_W,
-                onClear = { SetupPanel.edit { attach(); part.weapons.remove(slot.id) } },
-            ) {
-                // Filtered by the engine's own weaponFits, so the list holds only what will actually
-                // mount here -- forty candidates instead of eighteen hundred.
-                SetupPanel.openPicker(
-                    "Choose a weapon for $label",
-                    Catalog.weaponsFitting(slot),
-                    fitted,
-                ) { entry ->
-                    SetupPanel.edit { attach(); part.weapons[slot.id] = entry.id }
-                }
+        columns(8f, COLUMN_GAP, flux)
+
+        val twoColumns = inner >= TWO_COLUMN_MIN_W
+        val columnW = if (twoColumns) (inner - COLUMN_GAP) / 2f else inner
+
+        // --- Left: weapons and fighters ---
+        val left = flowColumn(columnW) {
+            val slots = Catalog.fittableSlots(hullId)
+            addSectionHeading(
+                "Weapons (${slots.count { part.weapons.containsKey(it.id) }}/${slots.size})",
+                Alignment.MID, 0f,
+            )
+            if (slots.isEmpty()) {
+                addPara("No weapon slots.", Misc.getGrayColor(), 4f)
             }
-        }
-
-        // --- Fighters ---
-        val bays = Catalog.fittableBayCount(hullId)
-        if (bays > 0) {
-            addSectionHeading("Fighter bays ($bays)", Alignment.MID, 12f)
-            for (bay in 0 until bays) {
-                val fitted = part.wings.getOrNull(bay)
-                pickerRow(
-                    "Bay ${bay + 1}",
-                    fitted?.let { Catalog.nameOf(CatalogKind.FIGHTER, it) } ?: "(empty)",
-                    inner,
+            val slotLabels = slotLabels(slots)
+            for (slot in slots) {
+                val fitted = part.weapons[slot.id]
+                val entry = fitted?.let { Catalog.lookup(CatalogKind.WEAPON, it) }
+                val label = slotLabels[slot.id] ?: slot.id
+                addCustom(pickerRowPanel(
+                    label,
+                    entry?.name ?: fitted ?: "Empty",
+                    columnW,
                     isEmpty = fitted == null,
-                    labelWidth = LABEL_W,
-                    onClear = { SetupPanel.edit { attach(); setWing(part, bay, null) } },
+                    labelWidth = SLOT_LABEL_W,
+                    height = ROW_H,
+                    accent = mountColor(slot.safeGet { weaponType }),
+                    icon = entry?.sprite.orEmpty(),
+                    note = entry?.takeIf { it.opCost > 0f }?.let { "${formatOp(it.opCost)} OP" }.orEmpty(),
+                    details = entry,
+                    onClear = { SetupPanel.edit { attach(); part.weapons.remove(slot.id) } },
                 ) {
+                    // Filtered by the engine's own weaponFits, so the list holds only what will actually
+                    // mount here -- forty candidates instead of eighteen hundred.
                     SetupPanel.openPicker(
-                        "Choose a fighter wing for bay ${bay + 1}",
-                        Catalog.entries(CatalogKind.FIGHTER),
+                        "Choose a weapon for $label",
+                        Catalog.weaponsFitting(slot),
                         fitted,
-                    ) { entry ->
-                        SetupPanel.edit { attach(); setWing(part, bay, entry.id) }
+                    ) { picked ->
+                        SetupPanel.edit { attach(); part.weapons[slot.id] = picked.id }
                     }
+                }, 3f)
+            }
+
+            val bays = Catalog.fittableBayCount(hullId)
+            if (bays > 0) {
+                addSectionHeading(
+                    "Fighter bays (${(0 until bays).count { part.wings.getOrNull(it) != null }}/$bays)",
+                    Alignment.MID, 12f,
+                )
+                for (bay in 0 until bays) {
+                    val fitted = part.wings.getOrNull(bay)
+                    val entry = fitted?.let { Catalog.lookup(CatalogKind.FIGHTER, it) }
+                    addCustom(pickerRowPanel(
+                        "Bay ${bay + 1}",
+                        entry?.name ?: fitted ?: "Empty",
+                        columnW,
+                        isEmpty = fitted == null,
+                        labelWidth = SLOT_LABEL_W,
+                        height = ROW_H,
+                        icon = entry?.sprite.orEmpty(),
+                        note = entry?.takeIf { it.opCost > 0f }?.let { "${formatOp(it.opCost)} OP" }.orEmpty(),
+                        details = entry,
+                        onClear = { SetupPanel.edit { attach(); setWing(part, bay, null) } },
+                    ) {
+                        SetupPanel.openPicker(
+                            "Choose a fighter wing for bay ${bay + 1}",
+                            Catalog.entries(CatalogKind.FIGHTER),
+                            fitted,
+                        ) { picked ->
+                            SetupPanel.edit { attach(); setWing(part, bay, picked.id) }
+                        }
+                    }, 3f)
                 }
             }
         }
 
-        // --- Hullmods ---
-        modSection(
-            inner, "Hullmods", part.hullMods, hullSize,
-            emptyNote = "Regular hullmods. These cost ordnance points and can be removed in refit.",
-            pickerTitle = "Add a hullmod",
-            entries = { Catalog.entries(CatalogKind.HULLMOD) },
-            showCost = true,
-            attach = attach,
-        )
+        // --- Right: the hullmod lists ---
+        val right = flowColumn(columnW) {
+            modSection(
+                columnW, "Hullmods", Misc.getBasePlayerColor(), part.hullMods, hullSize,
+                hint = "Normal hullmods. They cost ordnance points.",
+                addLabel = "+ Add a hullmod",
+                pickerTitle = "Add a hullmod",
+                entries = { Catalog.entries(CatalogKind.HULLMOD) },
+                showCost = true,
+                attach = attach,
+                first = true,
+            )
+            modSection(
+                columnW, "S-mods", Misc.getStoryOptionColor(), part.sMods, hullSize,
+                hint = "Built into the ship for free, the way a story point does it. They count " +
+                    "toward the ship's S-mod limit.",
+                addLabel = "+ Add an S-mod",
+                pickerTitle = "Add an S-mod",
+                entries = { Catalog.entries(CatalogKind.HULLMOD).filter { canBuildIn(it.id) } },
+                showCost = false,
+                attach = attach,
+            )
+            modSection(
+                columnW, "Free built-ins, not counted as S-mods", Misc.getBasePlayerColor(),
+                part.permaMods, hullSize,
+                hint = "Built into the ship for free. They do not count toward the S-mod limit. " +
+                    "A normal game has no way to do this.",
+                addLabel = "+ Add a free built-in",
+                pickerTitle = "Add a free built-in hullmod",
+                entries = { Catalog.entries(CatalogKind.HULLMOD).filter { canBuildIn(it.id) } },
+                showCost = false,
+                attach = attach,
+            )
+            extraMods(columnW)
+        }
 
-        modSection(
-            inner, "S-mods (built in, count against the limit)", part.sMods, hullSize,
-            emptyNote = "Permanent, free of ordnance points, and counted against the ship's built-in limit " +
-                "exactly as spending a story point in refit would.",
-            pickerTitle = "Add an S-mod",
-            entries = { Catalog.entries(CatalogKind.HULLMOD).filter { canBuildIn(it.id) } },
-            showCost = false,
-            attach = attach,
-        )
-
-        modSection(
-            inner, "Built-in (free, no S-mod limit)", part.permaMods, hullSize,
-            emptyNote = "Permanent and free, but NOT counted as S-mods -- the ship keeps its full " +
-                "story-point allowance. There is no way to get this in a normal game.",
-            pickerTitle = "Add a free built-in hullmod",
-            entries = { Catalog.entries(CatalogKind.HULLMOD).filter { canBuildIn(it.id) } },
-            showCost = false,
-            attach = attach,
-        )
+        if (twoColumns) {
+            columns(12f, COLUMN_GAP, listOf(left, right))
+        } else {
+            addCustom(left, 12f)
+            addCustom(right, 12f)
+        }
+        addSpacer(16f)
     }
 
     /**
@@ -510,50 +603,56 @@ object ShipsTab {
     // --- Sections --------------------------------------------------------------------------------
 
     /**
-     * One list-of-hullmods section: a row per installed mod with a remove cross, then an add button.
+     * One list of hullmods: a coloured heading, a row per mod with its icon, cost and a remove
+     * cross, then an add button whose hover text says what the list is for.
      *
      * The four lists differ only in where they are stored and what the applier does with them, so
      * they share this rather than being copy-pasted four times with subtly different behaviour.
      */
     private fun TooltipMakerAPI.modSection(
-        inner: Float,
+        width: Float,
         heading: String,
+        color: Color,
         mods: MutableList<String>,
         hullSize: ShipAPI.HullSize?,
-        emptyNote: String,
+        hint: String,
+        addLabel: String,
         pickerTitle: String,
         entries: () -> List<CatalogEntry>,
         showCost: Boolean,
         attach: () -> Unit,
+        first: Boolean = false,
     ) {
-        addSectionHeading("$heading (${mods.size})", Alignment.MID, 12f)
-        addPara(emptyNote, Misc.getGrayColor(), 2f)
+        addSectionHeading("$heading (${mods.size})", color, dim(color, 0.3f), Alignment.MID, if (first) 0f else 12f)
 
         for (modId in ArrayList(mods)) {
-            val name = Catalog.nameOf(CatalogKind.HULLMOD, modId)
+            val entry = Catalog.lookup(CatalogKind.HULLMOD, modId) ?: Catalog.lookup(CatalogKind.DMOD, modId)
             val cost = if (showCost) Catalog.hullModCost(modId, hullSize) else 0
-            val label = if (showCost && cost > 0) "$name  ($cost OP)" else name
-            pickerRow(
-                "", label, inner,
-                labelWidth = 8f,
+            addCustom(pickerRowPanel(
+                "", entry?.name ?: modId, width,
+                labelWidth = 0f,
+                height = ROW_H,
+                icon = entry?.sprite.orEmpty(),
+                note = if (showCost) (if (cost > 0) "$cost OP" else "") else null,
+                details = entry,
                 onClear = { SetupPanel.edit { attach(); mods.remove(modId) } },
             ) {
                 // Clicking the mod itself swaps it for another, which is what you want far more often
                 // than removing and re-adding.
-                SetupPanel.openPicker(pickerTitle, entries(), modId) { entry ->
+                SetupPanel.openPicker(pickerTitle, entries(), modId) { picked ->
                     SetupPanel.edit {
                         attach()
                         val index = mods.indexOf(modId)
-                        if (index >= 0 && entry.id !in mods) mods[index] = entry.id
+                        if (index >= 0 && picked.id !in mods) mods[index] = picked.id
                     }
                 }
-            }
+            }, 3f)
         }
 
-        buttons(inner, 24f, 4f, listOf(
-            RowButton("Add") {
-                SetupPanel.openPicker(pickerTitle, entries()) { entry ->
-                    SetupPanel.edit { attach(); if (entry.id !in mods) mods += entry.id }
+        buttons(width, 22f, 3f, listOf(
+            RowButton(addLabel, tooltip = hint) {
+                SetupPanel.openPicker(pickerTitle, entries()) { picked ->
+                    SetupPanel.edit { attach(); if (picked.id !in mods) mods += picked.id }
                 }
             },
         ))
@@ -626,9 +725,6 @@ object ShipsTab {
         }
         return used
     }
-
-    private fun formatOp(op: Float): String =
-        if (op % 1f == 0f) op.toInt().toString() else String.format("%.1f", op)
 
     /**
      * Every stock variant defined for a hull, as picker entries.

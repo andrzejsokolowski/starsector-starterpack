@@ -1,20 +1,27 @@
 package starterpack.ui
 
 import com.fs.starfarer.api.Global
+import com.fs.starfarer.api.combat.WeaponAPI
+import com.fs.starfarer.api.graphics.SpriteAPI
 import com.fs.starfarer.api.ui.Alignment
 import com.fs.starfarer.api.ui.ButtonAPI
 import com.fs.starfarer.api.ui.CustomPanelAPI
 import com.fs.starfarer.api.ui.CutStyle
 import com.fs.starfarer.api.ui.TextFieldAPI
 import com.fs.starfarer.api.ui.TooltipMakerAPI
+import com.fs.starfarer.api.ui.UIComponentAPI
 import com.fs.starfarer.api.ui.UIPanelAPI
 import com.fs.starfarer.api.util.Misc
 import org.lwjgl.opengl.GL11
+import starterpack.catalog.CatalogEntry
 import starterpack.uiframework.CustomPanel
 import starterpack.uiframework.Font
+import starterpack.uiframework.Tooltip
 import starterpack.uiframework.TooltipMakerPanel
 import starterpack.uiframework.anchorInTopLeftOfParent
 import starterpack.uiframework.bottom
+import starterpack.uiframework.centerX
+import starterpack.uiframework.centerY
 import starterpack.uiframework.drawBorder
 import starterpack.uiframework.getFontPath
 import starterpack.uiframework.left
@@ -78,6 +85,7 @@ fun CustomPanelAPI.staticElement(
 fun UIPanelAPI.tabButton(
     x: Float, y: Float, width: Float, height: Float,
     label: String, active: Boolean,
+    leftAlign: Boolean = false,
     onPress: () -> Unit,
 ) {
     CustomPanel(width, height) {
@@ -85,7 +93,7 @@ fun UIPanelAPI.tabButton(
             addAreaCheckbox(
                 label, null,
                 Misc.getBasePlayerColor(), Misc.getDarkPlayerColor(), Misc.getBrightPlayerColor(),
-                width, height, 0f,
+                width, height, 0f, leftAlign,
             ).apply {
                 isChecked = active
                 onClick(onPress)
@@ -100,10 +108,11 @@ fun UIPanelAPI.plainButton(
     color: Color = Misc.getBasePlayerColor(),
     enabled: Boolean = true,
     onPress: () -> Unit,
-) {
+): ButtonAPI? {
+    var button: ButtonAPI? = null
     CustomPanel(width, height) {
         TooltipMakerPanel(width, height) {
-            addButton(
+            button = addButton(
                 label, null, color, Misc.getDarkPlayerColor(),
                 Alignment.MID, CutStyle.TL_BR, width, height, 0f,
             ).apply {
@@ -112,6 +121,7 @@ fun UIPanelAPI.plainButton(
             }
         }
     }.anchorInTopLeftOfParent(x, y)
+    return button
 }
 
 /** A button inside a flowing [TooltipMakerAPI], for use in scrolling column layouts. */
@@ -155,6 +165,8 @@ class RowButton(
     /** Draw as a checkbox-style toggle rather than a push button. */
     val toggle: Boolean = false,
     val active: Boolean = false,
+    /** Shown when the cursor rests on a push button. Explanations live here, not on the screen. */
+    val tooltip: String? = null,
     val onPress: () -> Unit,
 )
 
@@ -174,7 +186,8 @@ fun buttonRow(width: Float, height: Float, entries: List<RowButton>): CustomPane
         if (entry.toggle) {
             panel.tabButton(x, 0f, each, height, entry.label, entry.active, onPress = entry.onPress)
         } else {
-            panel.plainButton(x, 0f, each, height, entry.label, entry.color, entry.enabled, entry.onPress)
+            val button = panel.plainButton(x, 0f, each, height, entry.label, entry.color, entry.enabled, entry.onPress)
+            entry.tooltip?.let { button?.textTooltip(it) }
         }
         x += each + gap
     }
@@ -207,32 +220,79 @@ fun TooltipMakerAPI.pickerRow(
     onClear: (() -> Unit)? = null,
     onPick: () -> Unit,
 ) {
-    val clearWidth = if (onClear != null) 24f else 0f
+    addCustom(
+        pickerRowPanel(label, value, width, isEmpty, labelWidth, height, onClear = onClear, onPick = onPick),
+        pad,
+    )
+}
+
+/**
+ * [pickerRow] as a panel, with the extras the ship editor uses to make a row readable without
+ * reading it: a colour strip and coloured label ([accent]), the thing's picture ([icon]), a short
+ * figure after the button ([note], the ordnance cost) and the game's details on hover ([details]).
+ *
+ * [icon] null means the row has no picture column; a blank path keeps the column but leaves it
+ * empty, so filled and unfilled rows line up. The same goes for [note].
+ */
+fun pickerRowPanel(
+    label: String,
+    value: String,
+    width: Float,
+    isEmpty: Boolean = false,
+    labelWidth: Float = 150f,
+    height: Float = 22f,
+    accent: Color? = null,
+    icon: String? = null,
+    note: String? = null,
+    details: CatalogEntry? = null,
+    onClear: (() -> Unit)? = null,
+    onPick: () -> Unit,
+): CustomPanelAPI {
     val gap = 4f
-    val buttonWidth = (width - labelWidth - clearWidth - gap * 2).coerceAtLeast(60f)
+    val clearWidth = if (onClear != null) 24f + gap else 0f
+    val iconWidth = if (icon != null) height + gap else 0f
+    val noteWidth = if (note != null) 52f + gap else 0f
+    val labelGap = if (labelWidth > 0f) gap else 0f
+    val buttonWidth = (width - labelWidth - labelGap - iconWidth - noteWidth - clearWidth).coerceAtLeast(60f)
 
     val panel = Global.getSettings().createCustom(width, height, null)
-    panel.CustomPanel(labelWidth, height) {
-        TooltipMakerPanel(labelWidth, height) {
-            // A space rather than "": an empty para can come back sized to nothing, which throws the
-            // rest of the row's layout out. Unlabelled rows (the hullmod lists) rely on this.
-            addPara(label.ifBlank { " " }, Misc.getGrayColor(), 2f)
-        }
-    }.anchorInTopLeftOfParent(0f, 0f)
+    val strip = if (accent != null) 8f else 0f
+    if (accent != null) panel.colorStrip(0f, 0f, 3f, height, accent)
+    if (labelWidth - strip > 4f) {
+        panel.CustomPanel(labelWidth - strip, height) {
+            TooltipMakerPanel(labelWidth - strip, height) {
+                // A space rather than "": an empty para can come back sized to nothing, which throws
+                // the rest of the row's layout out.
+                addPara(label.ifBlank { " " }, accent ?: Misc.getGrayColor(), (height - 18f) / 2f)
+            }
+        }.anchorInTopLeftOfParent(strip, 0f)
+    }
 
-    panel.plainButton(
-        labelWidth + gap, 0f, buttonWidth, height,
+    var x = labelWidth + labelGap
+    if (icon != null) {
+        if (icon.isNotBlank()) panel.spriteBox(x, 0f, height, height, icon)
+        x += iconWidth
+    }
+    val button = panel.plainButton(
+        x, 0f, buttonWidth, height,
         value,
         color = if (isEmpty) Misc.getGrayColor() else Misc.getBasePlayerColor(),
         onPress = onPick,
     )
-    onClear?.let { clear ->
-        panel.plainButton(
-            labelWidth + gap + buttonWidth + gap, 0f, clearWidth, height,
-            "X", color = DANGER, enabled = !isEmpty, onPress = clear,
-        )
+    details?.let { button?.entryTooltip(it) }
+    x += buttonWidth + gap
+    if (note != null) {
+        if (note.isNotBlank()) {
+            panel.CustomPanel(52f, height) {
+                TooltipMakerPanel(52f, height) { addPara(note, Misc.getHighlightColor(), (height - 18f) / 2f) }
+            }.anchorInTopLeftOfParent(x, 0f)
+        }
+        x += noteWidth
     }
-    addCustom(panel, pad)
+    onClear?.let { clear ->
+        panel.plainButton(x, 0f, 24f, height, "X", color = DANGER, enabled = !isEmpty, onPress = clear)
+    }
+    return panel
 }
 
 /**
@@ -264,7 +324,31 @@ fun TooltipMakerAPI.intRow(
     onRemove: (() -> Unit)? = null,
     onChange: (Int) -> Unit,
 ) {
-    val height = 22f
+    addCustom(
+        intRowPanel(
+            label, value, width, bindings, min, max, step, labelWidth,
+            onStepped = onStepped, onRemove = onRemove, onChange = onChange,
+        ),
+        pad,
+    )
+}
+
+/** [intRow] as a panel. [icon] puts the thing's picture in front of the label; [details] is its hover text. */
+fun intRowPanel(
+    label: String,
+    value: Int,
+    width: Float,
+    bindings: FieldBindings,
+    min: Int = 0,
+    max: Int = Int.MAX_VALUE,
+    step: Int = 1,
+    labelWidth: Float = 150f,
+    height: Float = 22f,
+    icon: String? = null,
+    onStepped: () -> Unit = {},
+    onRemove: (() -> Unit)? = null,
+    onChange: (Int) -> Unit,
+): CustomPanelAPI {
     val gap = 4f
     val stepWidth = 26f
     val removeWidth = if (onRemove != null) 24f + gap else 0f
@@ -272,9 +356,13 @@ fun TooltipMakerAPI.intRow(
         (width - labelWidth - stepWidth * 2 - gap * 3 - removeWidth).coerceIn(50f, 140f)
 
     val panel = Global.getSettings().createCustom(width, height, null)
-    panel.CustomPanel(labelWidth, height) {
-        TooltipMakerPanel(labelWidth, height) { addPara(label, Misc.getGrayColor(), 2f) }
-    }.anchorInTopLeftOfParent(0f, 0f)
+    val labelX = if (icon != null) height + 6f else 0f
+    if (!icon.isNullOrBlank()) panel.spriteBox(0f, 0f, height, height, icon)
+    panel.CustomPanel(labelWidth - labelX, height) {
+        TooltipMakerPanel(labelWidth - labelX, height) {
+            addPara(label, if (icon != null) Misc.getTextColor() else Misc.getGrayColor(), (height - 18f) / 2f)
+        }
+    }.anchorInTopLeftOfParent(labelX, 0f)
 
     panel.plainButton(labelWidth + gap, 0f, stepWidth, height, "-", enabled = value > min) {
         onChange((value.toLong() - step).coerceIn(min.toLong(), max.toLong()).toInt())
@@ -309,7 +397,7 @@ fun TooltipMakerAPI.intRow(
             if (clamped != value) onChange(clamped)
         }
     }
-    addCustom(panel, pad)
+    return panel
 }
 
 /** A labelled free-text field, committed through [FieldBindings] on each change. */
@@ -344,6 +432,196 @@ fun TooltipMakerAPI.textRow(
 
     field?.let { textField -> bindings.bind(textField) { onChange(it) } }
     addCustom(panel, pad)
+}
+
+// --- Pictures, colour and columns ---------------------------------------------------------------
+//
+// The editor used to be rows of identical bars with a paragraph under each heading. These are what
+// let a row say what it is without words: the thing's own sprite, the game's mount colours, a bar
+// for the ordnance budget, and columns so a ship fits on one screen.
+
+/** Costs are floats but almost always whole; show `12` rather than `12.0`. */
+fun formatOp(op: Float): String =
+    if (op % 1f == 0f) op.toInt().toString() else String.format("%.1f", op)
+
+fun dim(color: Color, factor: Float): Color = Color(
+    (color.red * factor).toInt().coerceIn(0, 255),
+    (color.green * factor).toInt().coerceIn(0, 255),
+    (color.blue * factor).toInt().coerceIn(0, 255),
+)
+
+/** The colour the refit screen paints a weapon slot of this type. */
+fun mountColor(type: WeaponAPI.WeaponType?): Color = when (type) {
+    WeaponAPI.WeaponType.BALLISTIC -> Misc.MOUNT_BALLISTIC
+    WeaponAPI.WeaponType.ENERGY -> Misc.MOUNT_ENERGY
+    WeaponAPI.WeaponType.MISSILE -> Misc.MOUNT_MISSILE
+    WeaponAPI.WeaponType.HYBRID -> Misc.MOUNT_HYBRID
+    WeaponAPI.WeaponType.SYNERGY -> Misc.MOUNT_SYNERGY
+    WeaponAPI.WeaponType.COMPOSITE -> Misc.MOUNT_COMPOSITE
+    WeaponAPI.WeaponType.UNIVERSAL -> Misc.MOUNT_UNIVERSAL
+    else -> null
+} ?: Misc.getGrayColor()
+
+private fun fillRect(x: Float, y: Float, width: Float, height: Float, color: Color, alpha: Float) {
+    GL11.glDisable(GL11.GL_TEXTURE_2D)
+    GL11.glColor4f(color.red / 255f, color.green / 255f, color.blue / 255f, alpha)
+    GL11.glRectf(x, y, x + width, y + height)
+}
+
+/** A solid bar of colour, used as the slot-type marker at the start of a weapon row. */
+fun UIPanelAPI.colorStrip(x: Float, y: Float, width: Float, height: Float, color: Color) {
+    CustomPanel(width, height) { plugin ->
+        plugin.renderBelow { alpha ->
+            val panel = plugin.customPanel
+            fillRect(panel.left, panel.bottom, width, height, color, alpha)
+        }
+    }.anchorInTopLeftOfParent(x, y)
+}
+
+/**
+ * A sprite drawn to fit a box, keeping its shape.
+ *
+ * Drawn by hand rather than through `addImage`, which stretches to the size it is given. Every
+ * sprite used here (hulls, weapons, hullmod and cargo icons) is one the game loaded at startup; one
+ * that will not draw is dropped after the first try instead of failing every frame.
+ */
+fun UIPanelAPI.spriteBox(
+    x: Float, y: Float, width: Float, height: Float,
+    spritePath: String,
+    framed: Boolean = false,
+    maxScale: Float = 1.5f,
+) {
+    val inset = if (framed) 4f else 0f
+    val sprite: SpriteAPI? = if (spritePath.isBlank()) null else runCatching {
+        Global.getSettings().getSprite(spritePath)?.takeIf { it.width > 0f && it.height > 0f }?.also {
+            val scale = minOf((width - inset * 2) / it.width, (height - inset * 2) / it.height, maxScale)
+            it.setSize(it.width * scale, it.height * scale)
+        }
+    }.getOrNull()
+    if (sprite == null && !framed) return
+
+    var broken = false
+    CustomPanel(width, height) { plugin ->
+        if (framed) {
+            plugin.renderBelow { alpha ->
+                val panel = plugin.customPanel
+                fillRect(panel.left, panel.bottom, width, height, Color.BLACK, 0.45f * alpha)
+                val edge = Misc.getDarkPlayerColor()
+                GL11.glColor4f(edge.red / 255f, edge.green / 255f, edge.blue / 255f, alpha)
+                drawBorder(panel.left, panel.top, panel.right, panel.bottom)
+            }
+        }
+        if (sprite != null) {
+            plugin.render { alpha ->
+                if (broken) return@render
+                val panel = plugin.customPanel
+                runCatching {
+                    GL11.glEnable(GL11.GL_TEXTURE_2D)
+                    sprite.setAlphaMult(alpha)
+                    sprite.renderAtCenter(panel.centerX, panel.centerY)
+                    GL11.glDisable(GL11.GL_TEXTURE_2D)
+                }.onFailure { broken = true }
+            }
+        }
+    }.anchorInTopLeftOfParent(x, y)
+}
+
+/**
+ * A budget drawn as a bar: how much of [total] is [used], with [text] written across it. Turns red
+ * past the limit, so "over budget" needs no sentence.
+ */
+fun TooltipMakerAPI.meterBar(width: Float, used: Float, total: Float, text: String, pad: Float, height: Float = 22f) {
+    val over = used > total
+    val fraction = if (total <= 0f) (if (used > 0f) 1f else 0f) else (used / total).coerceIn(0f, 1f)
+    val holder = Global.getSettings().createCustom(width, height, null)
+    holder.CustomPanel(width, height) { plugin ->
+        plugin.renderBelow { alpha ->
+            val panel = plugin.customPanel
+            fillRect(panel.left, panel.bottom, width, height, Color.BLACK, 0.45f * alpha)
+            val fill = if (over) DANGER else Misc.getBasePlayerColor()
+            fillRect(panel.left, panel.bottom, width * fraction, height, fill, 0.45f * alpha)
+            val edge = if (over) DANGER else Misc.getBasePlayerColor()
+            GL11.glColor4f(edge.red / 255f, edge.green / 255f, edge.blue / 255f, alpha)
+            drawBorder(panel.left, panel.top, panel.right, panel.bottom)
+        }
+        TooltipMakerPanel(width, height) {
+            addPara(text, if (over) DANGER else Misc.getHighlightColor(), (height - 18f) / 2f)
+                .setAlignment(Alignment.MID)
+        }
+    }.anchorInTopLeftOfParent(0f, 0f)
+    addCustom(holder, pad)
+}
+
+/** One line of text as a panel, for sitting beside other panels in [columns]. */
+fun notePanel(width: Float, height: Float, text: String, color: Color = Misc.getGrayColor()): CustomPanelAPI {
+    val holder = Global.getSettings().createCustom(width, height, null)
+    holder.CustomPanel(width, height) {
+        TooltipMakerPanel(width, height) { addPara(text, color, (height - 18f) / 2f) }
+    }.anchorInTopLeftOfParent(0f, 0f)
+    return holder
+}
+
+/**
+ * A column of flowing rows as one panel, as tall as what was put in it.
+ *
+ * Filled before it is sized and added, the same order [scrollingElement] needs.
+ */
+fun flowColumn(width: Float, builder: TooltipMakerAPI.() -> Unit): CustomPanelAPI {
+    val panel = Global.getSettings().createCustom(width, 10f, null)
+    val element = panel.createUIElement(width, 10f, false)
+    element.builder()
+    val height = runCatching { element.heightSoFar }.getOrDefault(10f).coerceAtLeast(1f)
+    // Both get the real height: a panel only hands clicks to what lies inside its own box.
+    panel.position.setSize(width, height)
+    element.position.setSize(width, height)
+    panel.addUIElement(element).inTL(0f, 0f)
+    return panel
+}
+
+/** Lays panels out left to right as one row of the flow. */
+fun TooltipMakerAPI.columns(pad: Float, gap: Float, panels: List<CustomPanelAPI>) {
+    if (panels.isEmpty()) return
+    val width = panels.sumOf { it.position.width.toDouble() }.toFloat() + gap * (panels.size - 1)
+    val height = panels.maxOf { it.position.height }
+    val row = Global.getSettings().createCustom(width, height, null)
+    var x = 0f
+    for (panel in panels) {
+        row.addComponent(panel).inTL(x, 0f)
+        x += panel.position.width + gap
+    }
+    addCustom(row, pad)
+}
+
+/** A plain-text hover box. */
+fun UIComponentAPI.textTooltip(text: String, width: Float = 320f) {
+    Tooltip(TooltipMakerAPI.TooltipLocation.BELOW, width) { addPara(text, 0f) }
+}
+
+/**
+ * The game's own details for a catalogue entry, on hover: picture, type, source mod, cost and
+ * description. Built by the engine only when the cursor lands, so it costs nothing until then.
+ */
+fun UIComponentAPI.entryTooltip(
+    entry: CatalogEntry,
+    width: Float = 340f,
+    location: TooltipMakerAPI.TooltipLocation = TooltipMakerAPI.TooltipLocation.BELOW,
+) {
+    Tooltip(location, width) {
+        if (entry.sprite.isNotBlank()) {
+            runCatching { addImage(entry.sprite, width - 20f, 140f, 0f) }
+        }
+        addPara(entry.name, Misc.getHighlightColor(), 4f)
+        addPara(entry.id, Misc.getGrayColor(), 2f)
+        addPara("%s  |  %s", 4f, Misc.getBasePlayerColor(), entry.primary, entry.secondary)
+        addPara("Source: %s", 2f, Misc.getBasePlayerColor(), entry.sourceMod)
+        if (entry.opCost > 0f) {
+            addPara("Ordnance points: %s", 2f, Misc.getHighlightColor(), formatOp(entry.opCost))
+        }
+        // The game's own text for the thing -- a hullmod's effect, a weapon's or hull's blurb.
+        if (entry.description.isNotBlank() && entry.description != entry.secondary) {
+            addPara(entry.description, Misc.getTextColor(), 6f)
+        }
+    }
 }
 
 // --- Chrome ------------------------------------------------------------------------------------

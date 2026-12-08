@@ -10,7 +10,6 @@ import com.fs.starfarer.api.util.Misc
 import starterpack.catalog.CatalogEntry
 import starterpack.uiframework.CustomPanel
 import starterpack.uiframework.Font
-import starterpack.uiframework.Tooltip
 import starterpack.uiframework.TooltipMakerPanel
 import starterpack.uiframework.anchorInTopLeftOfParent
 import starterpack.uiframework.clearChildren
@@ -182,24 +181,7 @@ object PickerOverlay {
                 }
                 // Registered, not built: the engine only runs this body when the cursor lands on the
                 // row, so the sprite is never loaded for the 249 rows you did not look at.
-                row.Tooltip(TooltipMakerAPI.TooltipLocation.RIGHT, TOOLTIP_W) {
-                    if (entry.sprite.isNotBlank()) {
-                        runCatching { addImage(entry.sprite, TOOLTIP_W - 20f, 140f, 0f) }
-                    }
-                    addPara(entry.name, Misc.getHighlightColor(), 4f)
-                    addPara(entry.id, Misc.getGrayColor(), 2f)
-                    addPara("%s  |  %s", 4f, Misc.getBasePlayerColor(), entry.primary, entry.secondary)
-                    addPara("Source: %s", 2f, Misc.getBasePlayerColor(), entry.sourceMod)
-                    if (entry.opCost > 0f) {
-                        addPara("Ordnance points: %s", 2f, Misc.getHighlightColor(), formatOp(entry.opCost))
-                    }
-                    // The game's own text for the thing -- a hullmod's effect, a weapon's or hull's
-                    // blurb. The row can only ever show one truncated line, so the full wording lives
-                    // here where it has room to wrap.
-                    if (entry.description.isNotBlank() && entry.description != entry.secondary) {
-                        addPara(entry.description, Misc.getTextColor(), 6f)
-                    }
-                }
+                row.entryTooltip(entry, TOOLTIP_W, TooltipMakerAPI.TooltipLocation.RIGHT)
             }
         }
 
@@ -265,8 +247,4 @@ object PickerOverlay {
         }
         return text.take(keep).trimEnd() + "..."
     }
-
-    /** Costs are floats but almost always whole; show `12` rather than `12.0`. */
-    private fun formatOp(op: Float): String =
-        if (op % 1f == 0f) op.toInt().toString() else String.format("%.1f", op)
 }

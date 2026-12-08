@@ -1,3 +1,9 @@
+Version 1.7.0 (2026-12-08)
+- The SHIPS tab is easier to read. The fleet list shows each ship's picture, its size and how many ordnance points it uses. The ship you are editing has its picture at the top, with an ordnance points bar that turns red when the loadout is over the limit.
+- Weapons and fighter bays are on the left, hullmods on the right. Weapon slots use the game's slot colors, and every fitted weapon, fighter and hullmod shows its icon and its ordnance point cost. Hover one to see its details.
+- The CARGO tab shows its lists side by side, with an icon on every item. The extra id box now shows only for special items that need one, such as blueprints.
+- The long explanations under each heading are gone. Hover a button to read what it does.
+
 Version 1.6.1 (2026-11-20)
 - Removed the snapshot console commands. Snapshots are taken on the Manage (Y) screen (Others tab, StarterPack) and picked for new games on the main menu SNAPSHOTS tab. The template console commands are unchanged.
 
