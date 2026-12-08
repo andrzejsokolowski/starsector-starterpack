@@ -3,6 +3,7 @@ package starterpack.ui
 import com.fs.starfarer.api.ui.Alignment
 import com.fs.starfarer.api.ui.CustomPanelAPI
 import com.fs.starfarer.api.util.Misc
+import starterpack.catalog.Catalog
 import starterpack.model.Template
 import starterpack.store.SnapshotStore
 import starterpack.store.TemplateStore
@@ -50,15 +51,19 @@ object TemplatesTab {
         }
 
         for (template in templates) {
-            val isEditing = template === SetupPanel.template
             val isActive = TemplateStore.activeName().equals(template.name, ignoreCase = true)
-            // A leading star marks the one the console and auto-apply will use, which is not
-            // necessarily the one you are editing.
-            val marker = if (isActive) "* " else ""
-            checkboxRow("$marker${template.name}", isEditing, inner, 24f, 5f) {
+            // The picture is the flagship: it is what you will recognise the template by.
+            val lead = template.ships.firstOrNull { it.flagship } ?: template.ships.firstOrNull()
+            thumbRow(
+                inner,
+                sprite = lead?.let { Catalog.hullSpec(it.hullId)?.spriteName }.orEmpty(),
+                title = if (isActive) "${template.name}  (active)" else template.name,
+                subtitle = template.summary(),
+                selected = template === SetupPanel.template,
+                subtitleLines = 2,
+            ) {
                 SetupPanel.selectTemplate(template)
             }
-            addPara(template.summary(), Misc.getGrayColor(), 1f)
         }
 
         buttons(inner, 26f, 12f, listOf(
@@ -86,7 +91,8 @@ object TemplatesTab {
             TemplateStore.rename(template, text)
             SetupPanel.markSaveNeeded()
         }
-        addPara("Contents: %s", 6f, Misc.getHighlightColor(), template.summary())
+        addPara(template.summary(), Misc.getHighlightColor(), 6f)
+        spriteStrip(inner, template.ships.map { Catalog.hullSpec(it.hullId)?.spriteName.orEmpty() })
 
         val isActive = TemplateStore.activeName().equals(template.name, ignoreCase = true)
         val armed = isDeleteArmed(template)
@@ -135,29 +141,24 @@ object TemplatesTab {
             )
         }
         addPara(
-            "With this off, run %s in the console once your new campaign has started. Either way it " +
-                "applies once per save -- add %s to re-apply.",
+            "Off: type %s in the console in your new game. A template applies once per save.",
             6f, Misc.getGrayColor(), Misc.getHighlightColor(),
-            "starterpack apply", "force",
+            "starterpack apply",
         )
 
-        addSectionHeading("What gets overwritten", Alignment.MID, 14f)
+        addSectionHeading("What it replaces", Alignment.MID, 14f)
         checkboxRow(
-            "Disband the starting fleet before adding these ships",
+            "Replace the starting fleet (off: these ships are added to it)",
             template.replaceFleet, inner, 22f, 4f,
         ) {
             SetupPanel.edit { it.replaceFleet = !it.replaceFleet }
         }
         checkboxRow(
-            "Empty the hold before adding this cargo",
+            "Replace the starting cargo (off: this cargo is added to it)",
             template.replaceCargo, inner, 22f, 4f,
         ) {
             SetupPanel.edit { it.replaceCargo = !it.replaceCargo }
         }
-        addPara(
-            "Turn these off to add to what the game gave you instead of replacing it.",
-            Misc.getGrayColor(), 4f,
-        )
     }
 
     private fun isDeleteArmed(template: Template): Boolean =

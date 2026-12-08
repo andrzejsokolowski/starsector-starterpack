@@ -51,15 +51,21 @@ object SnapshotsTab {
             return
         }
         for (snapshot in snapshots) {
-            val marker = if (SnapshotStore.isArmed(snapshot)) "* " else ""
-            checkboxRow("$marker${snapshot.name}", snapshot === selected, inner, 24f, 5f) {
+            val ships = snapshot.pack.ships
+            val lead = ships.firstOrNull { it.flagship } ?: ships.firstOrNull()
+            thumbRow(
+                inner,
+                sprite = lead?.let { Catalog.hullSpec(it.hullId)?.spriteName }.orEmpty(),
+                title = if (SnapshotStore.isArmed(snapshot)) "${snapshot.name}  (new games)" else snapshot.name,
+                subtitle = snapshot.summary(),
+                selected = snapshot === selected,
+                subtitleLines = 2,
+            ) {
                 selected = snapshot
                 SetupPanel.scrollOffsets.remove("snapshots.details")
                 SetupPanel.markDirty()
             }
-            addPara(snapshot.summary(), Misc.getGrayColor(), 1f)
         }
-        addPara("* = new games start from it.", Misc.getGrayColor(), 10f)
     }
 
     // --- Right: what it holds ------------------------------------------------------------------
@@ -142,10 +148,11 @@ object SnapshotsTab {
             if (ship.dMods.isNotEmpty()) notes += "${ship.dMods.size} D-mods"
             if (ship.sMods.isNotEmpty()) notes += "${ship.sMods.size} S-mods"
             captains[index]?.let { notes += "captain ${it.displayName()}" }
-            val known = Catalog.hullSpec(ship.hullId) != null
-            addPara(
+            val spec = Catalog.hullSpec(ship.hullId)
+            iconLine(
+                inner, spec?.spriteName.orEmpty(),
                 if (notes.isEmpty()) name else "$name  (${notes.joinToString(", ")})",
-                if (known) Misc.getTextColor() else DANGER, 3f,
+                if (spec != null) Misc.getTextColor() else DANGER,
             )
         }
 

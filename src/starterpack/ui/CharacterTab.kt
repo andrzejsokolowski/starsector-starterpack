@@ -18,7 +18,8 @@ import starterpack.model.Template
  */
 object CharacterTab {
 
-    private const val LABEL_W = 260f
+    private const val LABEL_W = 230f
+    private const val COLUMN_GAP = 16f
 
     /**
      * Ceiling on the point grants.
@@ -39,11 +40,26 @@ object CharacterTab {
 
     private fun TooltipMakerAPI.body(inner: Float) {
         val template = SetupPanel.template ?: return
-        val fieldWidth = minOf(inner, 700f)
 
-        addSectionHeading("Money", Alignment.MID, 0f)
+        // The character on the left, faction standings on the right. One below the other on a
+        // window too narrow for both.
+        val twoColumns = inner >= 1000f
+        val columnW = if (twoColumns) (inner - COLUMN_GAP) / 2f else minOf(inner, 700f)
+        val left = flowColumn(columnW) { character(template, columnW) }
+        val right = flowColumn(columnW) { reputation(template, columnW) }
+        if (twoColumns) {
+            columns(0f, COLUMN_GAP, listOf(left, right))
+        } else {
+            addCustom(left, 0f)
+            addCustom(right, 14f)
+        }
+        addSpacer(20f)
+    }
+
+    private fun TooltipMakerAPI.character(template: Template, width: Float) {
+        addSectionHeading("Credits", Alignment.MID, 0f)
         textRow(
-            "Credits", template.credits?.toString().orEmpty(), fieldWidth, SetupPanel.bindings,
+            "Credits", template.credits?.toString().orEmpty(), width, SetupPanel.bindings,
             labelWidth = LABEL_W, maxChars = 15,
         ) { text ->
             // Blank clears the override entirely rather than setting zero -- "don't touch my money"
@@ -51,97 +67,66 @@ object CharacterTab {
             template.credits = text.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
             SetupPanel.markSaveNeeded()
         }
-        addPara(
-            if (template.credits == null) {
-                "Leave blank to keep whatever credits the campaign start gave you."
-            } else {
-                "Your balance will be set to exactly this."
-            },
-            Misc.getGrayColor(), 2f,
-        )
+        addPara("Empty keeps the credits the game start gives you.", Misc.getGrayColor(), 2f)
 
         addSectionHeading("Points", Alignment.MID, 14f)
         intRow(
-            "Skill points", template.skillPoints, fieldWidth, SetupPanel.bindings,
+            "Skill points", template.skillPoints, width, SetupPanel.bindings,
             min = 0, max = MAX_POINTS, step = 1, labelWidth = LABEL_W,
             onStepped = { SetupPanel.markDirty() },
         ) { value ->
             template.skillPoints = value
             SetupPanel.markSaveNeeded()
         }
-        addPara(
-            "Unspent points, granted on top of what you already have. Spend them in the character " +
-                "screen -- the template does not choose skills for you.",
-            Misc.getGrayColor(), 2f,
-        )
-
         intRow(
-            "Story points", template.storyPoints, fieldWidth, SetupPanel.bindings,
+            "Story points", template.storyPoints, width, SetupPanel.bindings,
             min = 0, max = MAX_POINTS, step = 1, labelWidth = LABEL_W,
             onStepped = { SetupPanel.markDirty() },
         ) { value ->
             template.storyPoints = value
             SetupPanel.markSaveNeeded()
         }
-        addPara(
-            "Granted on top of your current story points. Type as many as you like -- %s is a " +
-                "perfectly good answer if you would rather not think about accrual.",
-            2f, Misc.getGrayColor(), Misc.getHighlightColor(), "99999",
-        )
+        addPara("Added to the points you start with. Skills are yours to pick in game.", Misc.getGrayColor(), 2f)
 
         addSectionHeading("Level", Alignment.MID, 14f)
         textRow(
-            "Character level", template.level?.toString().orEmpty(), fieldWidth, SetupPanel.bindings,
+            "Character level", template.level?.toString().orEmpty(), width, SetupPanel.bindings,
             labelWidth = LABEL_W, maxChars = 4,
         ) { text ->
             template.level = text.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
             SetupPanel.markSaveNeeded()
         }
-        addPara(
-            "Leave blank to keep your current level. Setting it may grant skill points of its own, " +
-                "which stack with the grant above.",
-            Misc.getGrayColor(), 2f,
-        )
-
-        reputation(template, fieldWidth)
-
-        addSectionHeading("Summary", Alignment.MID, 14f)
-        addPara("This template will apply: %s", 4f, Misc.getHighlightColor(), template.summary())
-        addSpacer(20f)
+        addPara("Empty keeps your starting level.", Misc.getGrayColor(), 2f)
     }
 
     /**
-     * One value for every faction, then single factions on top of it.
+     * One value for every faction, then single factions on top of it, each with its crest.
      *
      * The label carries the level the number lands on ("Pirates (Hostile)"), because -50 means
      * nothing at a glance and the level is what the game will show you.
      */
-    private fun TooltipMakerAPI.reputation(template: Template, fieldWidth: Float) {
-        addSectionHeading("Reputation", Alignment.MID, 14f)
-        checkboxRow("Set my standing with every faction", template.allReputation != null, fieldWidth) {
+    private fun TooltipMakerAPI.reputation(template: Template, width: Float) {
+        addSectionHeading("Reputation", Alignment.MID, 0f)
+        checkboxRow("Set my standing with every faction", template.allReputation != null, width) {
             SetupPanel.edit { it.allReputation = if (it.allReputation == null) 0 else null }
         }
         template.allReputation?.let { value ->
-            reputationRow("All factions", value, fieldWidth) { template.allReputation = it }
+            reputationRow("All factions", "", value, width) { template.allReputation = it }
         }
-        addPara(
-            if (template.allReputation == null) {
-                "Unticked, every faction keeps the standing the campaign start gave you."
-            } else {
-                "Every faction in the intel screen's faction list. Hidden ones such as the Remnant are " +
-                    "left alone; add them below if you want them changed."
-            },
-            Misc.getGrayColor(), 2f,
-        )
 
         for ((factionId, value) in LinkedHashMap(template.reputations)) {
+            val entry = Catalog.lookup(CatalogKind.FACTION, factionId)
             reputationRow(
-                Catalog.nameOf(CatalogKind.FACTION, factionId), value, fieldWidth,
+                entry?.name ?: factionId, entry?.sprite.orEmpty(), value, width,
                 onRemove = { SetupPanel.edit { it.reputations.remove(factionId) } },
             ) { template.reputations[factionId] = it }
         }
-        buttons(fieldWidth, 24f, 6f, listOf(
-            RowButton("Add a faction") {
+        buttons(width, 22f, 6f, listOf(
+            RowButton(
+                "+ Add a faction",
+                tooltip = "A faction added here gets its own standing instead of the one for all " +
+                    "factions. Hidden factions such as the Remnant are only changed if you add them.",
+            ) {
                 val choices = Catalog.entries(CatalogKind.FACTION).filter { !template.reputations.containsKey(it.id) }
                 SetupPanel.openPicker("Add a faction", choices) { entry ->
                     // Starts where "all factions" is, so adding one changes nothing until you move it.
@@ -150,28 +135,34 @@ object CharacterTab {
             },
         ))
         addPara(
-            "A faction added here gets its own standing instead of the one above. From %s to %s: " +
-                "%s is hostile, %s neutral, %s cooperative.",
-            2f, Misc.getGrayColor(), Misc.getHighlightColor(),
+            "From %s to %s: %s is hostile, %s neutral, %s cooperative.",
+            6f, Misc.getGrayColor(), Misc.getHighlightColor(),
             "${Template.MIN_REPUTATION}", "${Template.MAX_REPUTATION}", "-50", "0", "100",
+        )
+        addPara(
+            "A commission wins over these. While you serve a faction, the game keeps you hostile to " +
+                "that faction's enemies.",
+            Misc.getGrayColor(), 4f,
         )
     }
 
     private fun TooltipMakerAPI.reputationRow(
         label: String,
+        crest: String,
         value: Int,
-        fieldWidth: Float,
+        width: Float,
         onRemove: (() -> Unit)? = null,
         onChange: (Int) -> Unit,
     ) {
-        intRow(
-            "$label (${levelName(value)})", value, fieldWidth, SetupPanel.bindings,
+        addCustom(intRowPanel(
+            "$label (${levelName(value)})", value, width, SetupPanel.bindings,
             min = Template.MIN_REPUTATION, max = Template.MAX_REPUTATION, step = REPUTATION_STEP,
-            labelWidth = LABEL_W, onStepped = { SetupPanel.markDirty() }, onRemove = onRemove,
+            labelWidth = LABEL_W + 30f, height = 24f, icon = crest,
+            onStepped = { SetupPanel.markDirty() }, onRemove = onRemove,
         ) { changed ->
             onChange(changed)
             SetupPanel.markSaveNeeded()
-        }
+        }, 3f)
     }
 
     private fun levelName(value: Int): String =

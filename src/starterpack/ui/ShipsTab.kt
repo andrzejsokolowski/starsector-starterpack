@@ -65,7 +65,7 @@ object ShipsTab {
 
         buttons(inner, 26f, 12f, listOf(
             RowButton("Add ship") {
-                SetupPanel.openPicker("Choose a hull", Catalog.entries(CatalogKind.HULL)) { entry ->
+                SetupPanel.openPicker("Choose a hull", Catalog.entries(CatalogKind.HULL), bigPictures = true) { entry ->
                     SetupPanel.edit { current ->
                         val ship = ShipEntry(hullId = entry.id)
                         // The first ship added is the one you fly; a fleet with no flagship is a
@@ -213,7 +213,7 @@ object ShipsTab {
                 "Hull", Catalog.nameOf(CatalogKind.HULL, ship.hullId), infoW,
                 isEmpty = ship.hullId.isBlank(), labelWidth = 70f, pad = 0f,
             ) {
-                SetupPanel.openPicker("Choose a hull", Catalog.entries(CatalogKind.HULL), ship.hullId) { entry ->
+                SetupPanel.openPicker("Choose a hull", Catalog.entries(CatalogKind.HULL), ship.hullId, bigPictures = true) { entry ->
                     SetupPanel.edit {
                         if (entry.id != ship.hullId) {
                             // Slot ids and bay counts belong to the old hull, so a hull change has to

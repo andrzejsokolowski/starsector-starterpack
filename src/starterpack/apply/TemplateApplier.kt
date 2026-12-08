@@ -176,6 +176,7 @@ object TemplateApplier {
         // --- Abilities and hotbar ------------------------------------------------------------
         val abilitiesGranted = grantAbilities(template.hotbar, warnings)
         val hotbarSlots = applyHotbar(template.hotbar, warnings)
+        applyStartStates(template.hotbar, fleet, warnings)
 
         runCatching { fleet.forceSync() }
         sector.persistentData[APPLIED_KEY] = template.name
@@ -640,6 +641,31 @@ object TemplateApplier {
             }
         }
         return granted
+    }
+
+    /**
+     * Switches the on/off abilities the template names to the state it wants at the start.
+     *
+     * After the grant, because the fleet only has an ability object for what the character knows.
+     * An ability already in the wanted state is left alone, so nothing plays its switch-on effect
+     * for no reason.
+     */
+    private fun applyStartStates(hotbar: Hotbar, fleet: CampaignFleetAPI, warnings: MutableList<String>) {
+        for ((abilityId, wantOn) in hotbar.startOn) {
+            runCatching {
+                if (!fleet.hasAbility(abilityId)) fleet.addAbility(abilityId)
+                val ability = fleet.getAbility(abilityId)
+                if (ability == null) {
+                    warnings += "Ability '$abilityId' could not be switched ${if (wantOn) "on" else "off"}: the fleet does not have it."
+                    return@runCatching
+                }
+                val isOn = ability.isActiveOrInProgress
+                if (wantOn && !isOn) ability.activate()
+                if (!wantOn && isOn) ability.deactivate()
+            }.onFailure {
+                warnings += "Ability '$abilityId' could not be switched ${if (wantOn) "on" else "off"}: ${it.message}"
+            }
+        }
     }
 
     /**

@@ -87,10 +87,11 @@ fun UIPanelAPI.tabButton(
     label: String, active: Boolean,
     leftAlign: Boolean = false,
     onPress: () -> Unit,
-) {
+): ButtonAPI? {
+    var button: ButtonAPI? = null
     CustomPanel(width, height) {
         TooltipMakerPanel(width, height) {
-            addAreaCheckbox(
+            button = addAreaCheckbox(
                 label, null,
                 Misc.getBasePlayerColor(), Misc.getDarkPlayerColor(), Misc.getBrightPlayerColor(),
                 width, height, 0f, leftAlign,
@@ -100,6 +101,7 @@ fun UIPanelAPI.tabButton(
             }
         }
     }.anchorInTopLeftOfParent(x, y)
+    return button
 }
 
 fun UIPanelAPI.plainButton(
@@ -478,6 +480,25 @@ fun UIPanelAPI.colorStrip(x: Float, y: Float, width: Float, height: Float, color
     }.anchorInTopLeftOfParent(x, y)
 }
 
+/** Paths the game was asked to load because it had not, so each is asked for once. */
+private val requestedTextures = HashSet<String>()
+
+/**
+ * The sprite at a path, or null if there is none to draw.
+ *
+ * Hulls, weapons and hullmod icons are loaded when the game starts. Some pictures (ability icons)
+ * may only be loaded once a campaign runs, so one that comes back empty is loaded and tried again.
+ */
+private fun loadedSprite(path: String): SpriteAPI? {
+    if (path.isBlank()) return null
+    fun usable(): SpriteAPI? = runCatching { Global.getSettings().getSprite(path) }.getOrNull()
+        ?.takeIf { it.width > 0f && it.height > 0f && it.textureId != 0 }
+    usable()?.let { return it }
+    if (!requestedTextures.add(path)) return null
+    runCatching { Global.getSettings().loadTexture(path) }
+    return usable()
+}
+
 /**
  * A sprite drawn to fit a box, keeping its shape.
  *
@@ -492,12 +513,10 @@ fun UIPanelAPI.spriteBox(
     maxScale: Float = 1.5f,
 ) {
     val inset = if (framed) 4f else 0f
-    val sprite: SpriteAPI? = if (spritePath.isBlank()) null else runCatching {
-        Global.getSettings().getSprite(spritePath)?.takeIf { it.width > 0f && it.height > 0f }?.also {
-            val scale = minOf((width - inset * 2) / it.width, (height - inset * 2) / it.height, maxScale)
-            it.setSize(it.width * scale, it.height * scale)
-        }
-    }.getOrNull()
+    val sprite: SpriteAPI? = loadedSprite(spritePath)?.also {
+        val scale = minOf((width - inset * 2) / it.width, (height - inset * 2) / it.height, maxScale)
+        runCatching { it.setSize(it.width * scale, it.height * scale) }
+    }
     if (sprite == null && !framed) return
 
     var broken = false
@@ -590,6 +609,69 @@ fun TooltipMakerAPI.columns(pad: Float, gap: Float, panels: List<CustomPanelAPI>
         x += panel.position.width + gap
     }
     addCustom(row, pad)
+}
+
+/**
+ * A list entry with a picture: the sprite in a frame, the title on the button that selects it, and
+ * one or two grey lines under it. Used for the template and snapshot lists.
+ */
+fun TooltipMakerAPI.thumbRow(
+    width: Float,
+    sprite: String,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    subtitleLines: Int = 1,
+    pad: Float = 5f,
+    onSelect: () -> Unit,
+) {
+    val thumb = 46f
+    val gap = 6f
+    val subtitleH = 18f * subtitleLines + 2f
+    val height = maxOf(thumb, 25f + subtitleH)
+    val textW = width - thumb - gap
+    val panel = Global.getSettings().createCustom(width, height, null)
+    panel.spriteBox(0f, 0f, thumb, thumb, sprite, framed = true)
+    panel.tabButton(thumb + gap, 0f, textW, 24f, title, selected, leftAlign = true, onPress = onSelect)
+    panel.CustomPanel(textW - 4f, subtitleH) {
+        TooltipMakerPanel(textW - 4f, subtitleH) { addPara(subtitle, Misc.getGrayColor(), 2f) }
+    }.anchorInTopLeftOfParent(thumb + gap + 4f, 25f)
+    addCustom(panel, pad)
+}
+
+/** A row of framed sprites, as many as fit, with "+N" when there are more: a fleet at a glance. */
+fun TooltipMakerAPI.spriteStrip(width: Float, sprites: List<String>, size: Float = 56f, pad: Float = 6f) {
+    if (sprites.isEmpty()) return
+    val gap = 6f
+    val room = ((width + gap) / (size + gap)).toInt().coerceAtLeast(1)
+    val shown = if (sprites.size > room) room - 1 else sprites.size
+    val panel = Global.getSettings().createCustom(width, size, null)
+    var x = 0f
+    for (sprite in sprites.take(shown)) {
+        panel.spriteBox(x, 0f, size, size, sprite, framed = true)
+        x += size + gap
+    }
+    if (sprites.size > shown) {
+        panel.CustomPanel(size, size) {
+            TooltipMakerPanel(size, size) {
+                addPara("+${sprites.size - shown}", Misc.getHighlightColor(), (size - 18f) / 2f)
+            }
+        }.anchorInTopLeftOfParent(x + 6f, 0f)
+    }
+    addCustom(panel, pad)
+}
+
+/** One line of text with a small picture in front of it. */
+fun TooltipMakerAPI.iconLine(
+    width: Float, sprite: String, text: String,
+    color: Color = Misc.getTextColor(), height: Float = 28f, pad: Float = 3f,
+) {
+    val panel = Global.getSettings().createCustom(width, height, null)
+    panel.spriteBox(0f, 0f, height, height, sprite)
+    panel.CustomPanel(width - height - 8f, height) {
+        TooltipMakerPanel(width - height - 8f, height) { addPara(text, color, (height - 18f) / 2f) }
+    }.anchorInTopLeftOfParent(height + 8f, 0f)
+    addCustom(panel, pad)
 }
 
 /** A plain-text hover box. */

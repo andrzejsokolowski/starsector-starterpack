@@ -388,6 +388,8 @@ object SetupPanel {
         title: String,
         entries: List<CatalogEntry>,
         currentId: String? = null,
+        /** Taller rows with a framed picture, for lists where the picture is the point (hulls). */
+        bigPictures: Boolean = false,
         onPick: (CatalogEntry) -> Unit,
     ) {
         val host = root ?: return
@@ -402,7 +404,7 @@ object SetupPanel {
         footerHost?.clearChildren()
         bindings.clear()
 
-        overlay = PickerOverlay.create(host, panelWidth, panelHeight, title, entries, currentId, onPick)
+        overlay = PickerOverlay.create(host, panelWidth, panelHeight, title, entries, currentId, bigPictures, onPick)
     }
 
     fun closePicker() {

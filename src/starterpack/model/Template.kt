@@ -383,6 +383,11 @@ class Hotbar(
     val granted: MutableList<String> = ArrayList(),
     /** Replace the player's existing hotbar rather than only filling empty slots. */
     var replaceExisting: Boolean = true,
+    /**
+     * Abilities that are switched on and off (transponder, go dark), and whether the game should
+     * start with them on. An ability not named here is left the way the game start set it.
+     */
+    val startOn: MutableMap<String, Boolean> = LinkedHashMap(),
 ) {
 
     fun assignedCount(): Int = slots.sumOf { bar -> bar.count { it != null } }
@@ -400,6 +405,9 @@ class Hotbar(
         if (hyperSlots.any { bar -> bar.any { it != null } }) put("hyperSlots", hyperSlots.toJsonGrid())
         if (granted.isNotEmpty()) put("granted", JSONArray(granted))
         put("replaceExisting", replaceExisting)
+        if (startOn.isNotEmpty()) {
+            put("startOn", JSONObject().also { obj -> startOn.forEach { (id, on) -> obj.put(id, on) } })
+        }
     }
 
     private fun Array<Array<String?>>.toJsonGrid(): JSONArray = JSONArray().also { outer ->
@@ -417,6 +425,7 @@ class Hotbar(
             hyperSlots = json.optJSONArray("hyperSlots").toGrid(),
             granted = json.optJSONArray("granted").toIdList(),
             replaceExisting = json.optBoolean("replaceExisting", true),
+            startOn = json.optJSONObject("startOn").toBooleanMap(),
         )
 
         /** Reads a grid, clamping to [BARS] x [SLOTS_PER_BAR] so a hand-edited file can't overflow. */
@@ -524,6 +533,17 @@ internal fun JSONObject?.toIntMap(): MutableMap<String, Int> {
     while (keys.hasNext()) {
         val key = keys.next() as String
         out[key] = json.optInt(key, 0)
+    }
+    return out
+}
+
+internal fun JSONObject?.toBooleanMap(): MutableMap<String, Boolean> {
+    val out = LinkedHashMap<String, Boolean>()
+    val json = this ?: return out
+    val keys = json.keys()
+    while (keys.hasNext()) {
+        val key = keys.next() as String
+        out[key] = json.optBoolean(key, false)
     }
     return out
 }

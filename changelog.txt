@@ -1,3 +1,11 @@
+Version 1.8.0 (2026-12-08)
+- The list you pick hulls, weapons, hullmods and everything else from has pictures and columns: name, type, detail, ordnance points and the mod it comes from. Hulls get a bigger picture. Buttons above the list filter it, for example by hull size or weapon size.
+- The HOTBAR tab shows the ten slots side by side with each ability's icon.
+- New on the HOTBAR tab: abilities that are switched on and off, such as the transponder or Go Dark, have an "At game start" button. Set it to On or Off and new games start that way. Unchanged leaves the ability as the game starts it.
+- The TEMPLATES and SNAPSHOTS lists show each entry's flagship, and a template shows its fleet as a row of ship pictures.
+- The CHARACTER tab has the character on the left and faction standings on the right, each faction with its crest.
+- The CHARACTER tab now says that a commission wins over your starting standings: while you serve a faction, the game keeps you hostile to that faction's enemies.
+
 Version 1.7.0 (2026-12-08)
 - The SHIPS tab is easier to read. The fleet list shows each ship's picture, its size and how many ordnance points it uses. The ship you are editing has its picture at the top, with an ordnance points bar that turns red when the loadout is over the limit.
 - Weapons and fighter bays are on the left, hullmods on the right. Weapon slots use the game's slot colors, and every fitted weapon, fighter and hullmod shows its icon and its ordnance point cost. Hover one to see its details.
