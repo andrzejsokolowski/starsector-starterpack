@@ -140,8 +140,8 @@ object CharacterTab {
             "${Template.MIN_REPUTATION}", "${Template.MAX_REPUTATION}", "-50", "0", "100",
         )
         addPara(
-            "A commission wins over these. While you serve a faction, the game keeps you hostile to " +
-                "that faction's enemies.",
+            "A commission you start with no longer changes these. Wars your faction starts later " +
+                "still make you hostile.",
             Misc.getGrayColor(), 4f,
         )
     }

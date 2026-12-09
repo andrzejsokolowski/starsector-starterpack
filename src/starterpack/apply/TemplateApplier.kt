@@ -171,12 +171,17 @@ object TemplateApplier {
         }
 
         // --- Reputation ----------------------------------------------------------------------
-        val reputationsSet = applyReputations(template, warnings)
+        val standings = LinkedHashMap<String, Float>()
+        val reputationsSet = applyReputations(template, warnings, standings)
 
         // --- Abilities and hotbar ------------------------------------------------------------
         val abilitiesGranted = grantAbilities(template.hotbar, warnings)
         val hotbarSlots = applyHotbar(template.hotbar, warnings)
         applyStartStates(template.hotbar, fleet, warnings)
+
+        // Both are set above for whatever looks at them straight away, and held through the first
+        // moments of play, where a commission and the game start itself would otherwise undo them.
+        StartEnforcer.schedule(standings, template.hotbar.startOn)
 
         runCatching { fleet.forceSync() }
         sector.persistentData[APPLIED_KEY] = template.name
@@ -205,7 +210,11 @@ object TemplateApplier {
      * faction, which is what the console's `setrelation` does: the game keeps one number per pair and
      * either side can write it.
      */
-    private fun applyReputations(template: Template, warnings: MutableList<String>): Int {
+    private fun applyReputations(
+        template: Template,
+        warnings: MutableList<String>,
+        applied: MutableMap<String, Float>,
+    ): Int {
         if (template.allReputation == null && template.reputations.isEmpty()) return 0
         val sector = Global.getSector() ?: return 0
         val player = sector.playerFaction
@@ -233,8 +242,9 @@ object TemplateApplier {
 
         var set = 0
         for ((factionId, value) in targets) {
-            runCatching { player.setRelationship(factionId, Template.clampReputation(value) / 100f) }
-                .onSuccess { set++ }
+            val standing = Template.clampReputation(value) / 100f
+            runCatching { player.setRelationship(factionId, standing) }
+                .onSuccess { set++; applied[factionId] = standing }
                 .onFailure { warnings += "Could not set the standing with '$factionId': ${it.message}" }
         }
         return set

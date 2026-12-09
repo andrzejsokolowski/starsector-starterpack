@@ -55,6 +55,20 @@ public class StarterPackModPlugin extends BaseModPlugin {
     }
 
     /**
+     * Picks the start-of-game hold back up when a save made in its first seconds is loaded. A save
+     * with nothing left to hold costs one map lookup.
+     */
+    @Override
+    public void onGameLoad(boolean newGame) {
+        try {
+            starterpack.apply.StartEnforcer.resume();
+        } catch (Throwable ex) {
+            Global.getLogger(StarterPackModPlugin.class)
+                    .error("StarterPack: could not resume holding the starting standings.", ex);
+        }
+    }
+
+    /**
      * Stamps the active template onto a brand-new campaign, if auto-apply is switched on.
      *
      * <p>{@code onNewGameAfterTimePass} is the correct hook rather than {@code onNewGame}: by the
